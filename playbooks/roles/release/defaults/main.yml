@@ -65,9 +65,11 @@ release_puppet_pin_file: ""
 release_puppet_pin_key: mde_linux::package_ensure
 release_puppet_pin_tasks: ""
 
-# Stage: instead of uploading, promote the newest content view version that holds the release
-# and nothing newer back to the test environments. For a rollback (release_mode: promote).
-release_stage_existing: false
+# Stage: whether to promote the newest content view version that holds the release and nothing
+# newer back to the test environments instead of uploading. auto does when every content view has
+# one (a release already uploaded, or a rollback to one) and uploads otherwise; true requires it,
+# for a rollback; false always uploads.
+release_stage_existing: auto
 
 # Release
 release_mode: upload

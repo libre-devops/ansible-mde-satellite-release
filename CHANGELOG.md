@@ -4,6 +4,10 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+### Changed
+
+- `release_stage_existing` defaults to `auto`: the stage promotes a content view version that already holds the release and nothing newer when every content view has one, and uploads otherwise. Staging a release already uploaded used to publish and promote nothing, leaving the test environment on whatever version it had; it now leaves the test environment offering the release. `true` still requires promoting, for a rollback.
+
 ## 1.0.0 - 2026-12-01
 
 ### Added

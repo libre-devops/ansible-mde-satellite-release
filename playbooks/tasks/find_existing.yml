@@ -1,10 +1,9 @@
 ---
-# For a rollback (release_stage_existing): instead of uploading, find in each of __release_target's
-# content views the newest version that holds the release and nothing newer of the package, and
-# promote it back to the content view's environments. Library and the environments before them
-# have moved on to newer versions, so the promotion is forced. Uploading the older file instead
-# would publish a version that still offers the newer one too.
-- name: Find and promote the versions that hold the release
+# Finds, in each of __release_target's content views, the newest version that holds the release
+# and nothing newer of the package, into __release_existing. Promoting such a version is how a
+# release already uploaded is staged again, and how a rollback is staged: uploading the older file
+# instead would publish a version that still offers the newer one too.
+- name: Find the versions that hold the release
   module_defaults:
     group/theforeman.foreman.foreman:
       server_url: "{{ __release_target.server_url }}"
@@ -59,27 +58,3 @@
           {%- endif -%}
           {%- endfor -%}
           {{ chosen.items }}
-
-    - name: Stop unless every content view has such a version
-      ansible.builtin.assert:
-        that:
-          - __release_existing | length == __release_target.content_views | default([]) | length
-        fail_msg: >-
-          No version of {{ __release_target.content_views | map(attribute='name') | difference(__release_existing | map(attribute='content_view'))
-          | join(', ') }} holds {{ __release_manifest.package }} {{ __release_evrs | join(', ') }} and nothing newer.
-          Stage it the usual way (without release_stage_existing) before staging a newer version, so a
-          version that offers only it exists to roll back to.
-        quiet: true
-
-- name: Promote them to the content views' environments
-  ansible.builtin.include_role:
-    name: libre_devops.satellite_content_upload
-    tasks_from: promote
-  vars:
-    satellite_content_upload_server_url: "{{ __release_target.server_url }}"
-    satellite_content_upload_username: "{{ __release_target.username | default('') }}"
-    satellite_content_upload_password: "{{ __release_target.password | default('') }}"
-    satellite_content_upload_validate_certs: "{{ __release_target.validate_certs | default(true) }}"
-    satellite_content_upload_ca_path: "{{ __release_target.ca_path | default('') }}"
-    satellite_content_upload_organization: "{{ __release_target.organization }}"
-    satellite_content_upload_promotions: "{{ __release_existing }}"

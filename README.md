@@ -25,7 +25,7 @@ Each stage is a playbook with a `just` recipe. Run them in order, on whatever da
 | Recipe | Playbook | Runs on | What it does |
 |---|---|---|---|
 | `just download` | [`01-download.yml`](./playbooks/01-download.yml) | control node | Picks the latest (or a pinned) version for each RHEL version, downloads it, verifies Microsoft's repository signature and each RPM's checksum, and starts a new manifest. |
-| `just stage` | [`02-stage.yml`](./playbooks/02-stage.yml) | control node | Uploads the RPMs to the test Satellite, publishes the content views and promotes them to the test environment. For a [rollback](#rolling-back), promotes the earlier content view versions back instead. |
+| `just stage` | [`02-stage.yml`](./playbooks/02-stage.yml) | control node | Uploads the RPMs to the test Satellite, publishes the content views and promotes them to the test environment. A release already uploaded, or a [rollback](#rolling-back), is staged by promoting the content view versions that hold it back instead, so running the stage again always leaves the test environment offering the release. |
 | `just provision` | [`03-provision.yml`](./playbooks/03-provision.yml) | control node | Optional. Builds the test VMs from an Aria Automation catalog item and writes them to an inventory file. Skip it if you build VMs another way. |
 | `just bootstrap` | [`04-bootstrap.yml`](./playbooks/04-bootstrap.yml) | test VMs | Adds your SSH key to the test VMs, using the build password once. |
 | `just test` | [`05-test.yml`](./playbooks/05-test.yml) | test VMs | Checks Satellite offers exactly the manifest's version, installs it from Satellite with Ansible or [through a Puppet server](#installing-through-puppet), and runs [the checks](#the-test-stage), in one go or in phases. With a test tenant's packages, onboards each VM for the checks and offboards it again whatever happened. Writes the report to `artifacts/test-results/` and a summary to `artifacts/test-report.json` and `test-report.md`. |
@@ -240,13 +240,13 @@ A rollback is a release of an earlier version, through the same stages, tests an
 ```bash
 just test -e release_test_phase=snapshot          # on the version being rolled back
 just download -e release_version=previous         # or the exact version to go back to
-just stage -e release_stage_existing=true
+just stage                                        # promotes the earlier version back
 just test -e release_test_phase=install
 just test -e release_test_phase=check -e release_test_compare=true
 just release
 ```
 
-Uploading the older package again would publish a content view version that still offers the newer one too, since a repository keeps what was uploaded to it. So with `release_stage_existing`, the stage stage looks in each content view for the newest version that holds the release and nothing newer of the package, and promotes it back to the content view's environments, forced, as Library and the environments before them have moved on. Such a version exists when the earlier version was staged before the newer one; the stage stops and says so when none does. Rolling back needs `release_mode: promote`.
+Uploading the older package again would publish a content view version that still offers the newer one too, since a repository keeps what was uploaded to it. So the stage stage first looks in each content view for the newest version that holds the release and nothing newer of the package, and promotes it back to the content view's environments, forced, as Library and the environments before them have moved on. Such a version exists when the earlier version was staged before the newer one. With `release_stage_existing: auto`, the default, the stage uploads when there is none, which for an older version publishes one that offers the newer version too; set it to `true` for a rollback, to stop instead. Rolling back needs `release_mode: promote`.
 
 With the `puppet_agent` method, the older pin makes the agent downgrade the package, and the checks, comparing with the snapshot, expect an older version.
 
@@ -328,7 +328,7 @@ All of them live in the inventory, so the playbooks never need editing.
 
 | Variable | Description |
 |---|---|
-| `release_stage_existing` | Promote the content view versions that already hold the release, instead of uploading. For a [rollback](#rolling-back). |
+| `release_stage_existing` | `auto` (default): promote the content view versions that already hold the release and nothing newer when every content view has one, and upload otherwise. `true`: require that, for a [rollback](#rolling-back). `false`: always upload. |
 
 Defaults for every variable are in [`playbooks/roles/release/defaults/main.yml`](./playbooks/roles/release/defaults/main.yml). They have the lowest precedence, so your inventory always wins.
 

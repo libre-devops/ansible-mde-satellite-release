@@ -1,7 +1,8 @@
 ---
 # Stage 2: upload the downloaded RPMs to the test Satellite and publish and promote its
-# content views, so the test VMs can install them. For a rollback, -e release_stage_existing=true
-# promotes the content view versions that already hold the release back instead.
+# content views, so the test VMs can install them. A release already uploaded, or a rollback to
+# one, is staged by promoting the content view versions that hold it back instead
+# (release_stage_existing).
 - name: Stage the release on the test Satellite
   hosts: localhost
   gather_facts: false
@@ -16,15 +17,56 @@
       vars:
         __release_target: "{{ release_test_satellite }}"
 
-    # A rollback promotes the earlier content view version back instead (release_stage_existing).
-    - name: Promote the versions that already hold the release
-      ansible.builtin.include_tasks: tasks/stage_existing.yml
+    # release_stage_existing: auto (the default) promotes a content view version that already holds
+    # the release when every content view has one, and uploads otherwise; true insists on promoting,
+    # for a rollback; false always uploads.
+    - name: Note how to stage
+      ansible.builtin.set_fact:
+        __release_stage_mode: >-
+          {{ 'auto' if (release_stage_existing | string | lower) == 'auto'
+             else ('existing' if release_stage_existing | bool else 'upload') }}
+
+    - name: Find the content view versions that already hold the release
+      ansible.builtin.include_tasks: tasks/find_existing.yml
       vars:
         __release_target: "{{ release_test_satellite }}"
-      when: release_stage_existing | bool
+      when: __release_stage_mode != 'upload'
+
+    - name: Note whether every content view has one
+      ansible.builtin.set_fact:
+        __release_promote_existing: >-
+          {{ __release_stage_mode != 'upload' and __release_existing | default([]) | length > 0
+             and __release_existing | length == release_test_satellite.content_views | default([]) | length }}
+
+    - name: Stop unless every content view has one, when promoting is required
+      ansible.builtin.assert:
+        that:
+          - __release_promote_existing | bool
+        fail_msg: >-
+          No version of {{ release_test_satellite.content_views | default([]) | map(attribute='name')
+          | difference(__release_existing | default([]) | map(attribute='content_view')) | join(', ') }} holds
+          {{ __release_manifest.package }} {{ __release_evrs | join(', ') }} and nothing newer. Stage it the usual way
+          before staging a newer version, so a version that offers only it exists to roll back to.
+        quiet: true
+      when: __release_stage_mode == 'existing'
+
+    - name: Promote them to the content views' environments
+      ansible.builtin.include_role:
+        name: libre_devops.satellite_content_upload
+        tasks_from: promote
+      vars:
+        __release_target: "{{ release_test_satellite }}"
+        satellite_content_upload_server_url: "{{ __release_target.server_url }}"
+        satellite_content_upload_username: "{{ __release_target.username | default('') }}"
+        satellite_content_upload_password: "{{ __release_target.password | default('') }}"
+        satellite_content_upload_validate_certs: "{{ __release_target.validate_certs | default(true) }}"
+        satellite_content_upload_ca_path: "{{ __release_target.ca_path | default('') }}"
+        satellite_content_upload_organization: "{{ __release_target.organization }}"
+        satellite_content_upload_promotions: "{{ __release_existing }}"
+      when: __release_promote_existing | bool
 
     - name: Upload to the test Satellite
-      when: not release_stage_existing | bool
+      when: not __release_promote_existing | bool
       ansible.builtin.include_role:
         name: libre_devops.satellite_content_upload
       vars:
@@ -44,5 +86,5 @@
       vars:
         __release_stage: staged
         __release_stage_details:
-          method: "{{ 'promoted existing versions' if release_stage_existing | bool else 'uploaded' }}"
+          method: "{{ 'promoted existing versions' if __release_promote_existing | bool else 'uploaded' }}"
           versions: "{{ __release_existing | default([]) }}"
