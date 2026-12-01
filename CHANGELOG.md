@@ -4,6 +4,8 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-01
+
 ### Added
 
 - First version.
