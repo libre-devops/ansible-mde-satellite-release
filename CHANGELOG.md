@@ -8,7 +8,7 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ### Changed
 
-- `libre_devops.test_results_report` 1.1.0: a release checked against a snapshot now also has what changed in the numbers in its report, each metric before and after.
+- `libre_devops.test_results_report` 1.1.1: a release checked against a snapshot now also has what changed in the numbers in its report, each metric before and after, and the report no longer warns that ansible-core deprecates the `vars` dictionary.
 
 ## 1.2.0 - 2026-12-01
 
