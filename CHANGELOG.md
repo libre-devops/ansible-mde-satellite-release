@@ -12,6 +12,9 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 - Release by upload to a separate production Satellite, or by promotion on one Satellite.
 - Refusals: no new release over an unfinished one, no release without a passing test for every RHEL version, and no release without typing the version.
 - An example inventory with made-up values, copied to a git-ignored `inventory/local` by `just init`.
-- A test stage that installs from Satellite, onboards to a test tenant, runs the Defender checks (security intelligence, engine, real-time protection, quick scan, EICAR, health issues) and always offboards, with a hook for your own checks.
-- Markdown test and release reports for change records, and the test summary in the production content view version's description.
+- A test stage that installs from Satellite with Ansible or through a Puppet server (`release_install_method: puppet_agent`, which pins the version in Hiera and runs the agent), checks with `libre_devops.mde_linux_checks` and reports with `libre_devops.test_results_report` (HTML, Markdown, JSON, JUnit), in one go or in phases (`install`, `check`, `snapshot`). It onboards to a test tenant when given its packages and always offboards, with a hook for your own checks.
+- Upgrade and rollback testing: a snapshot of each VM before the change, compared after it.
+- Rollbacks through the same stages: `previous` as a version, `release_stage_existing` to promote the earlier content view version back to the test environment rather than upload the older package again, and `release_test_rollback_waivers` for what a rollback cannot avoid, applied only to the VMs being rolled back.
+- Markdown test and release reports for change records, and the test summary in the content view version's description, by upload or by promotion.
+- Every role pinned to a release tag, and `requests` in the control node's tools for the Satellite modules.
 - Defaults in an internal `release` role, so inventory values always win.

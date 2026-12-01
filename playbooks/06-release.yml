@@ -41,6 +41,10 @@
         quiet: true
       when: not release_skip_test_check | bool
 
+    - name: Summarise the test for the release's records
+      ansible.builtin.set_fact:
+        __release_test_summary: "{{ lookup('ansible.builtin.template', 'templates/test-summary.j2') | trim }}"
+
     - name: Ask for confirmation
       ansible.builtin.pause:
         prompt: >-
@@ -80,9 +84,7 @@
             satellite_content_upload_organization: "{{ __release_target.organization }}"
             satellite_content_upload_uploads: "{{ lookup('ansible.builtin.template', 'templates/uploads.json.j2') | from_json }}"
             satellite_content_upload_content_views: "{{ __release_target.content_views | default([]) }}"
-            satellite_content_upload_publish_description: >-
-              {{ __release_description | trim }}. Tested {{ __release_report.tested | default('not tested') }}:
-              {{ __release_passed_labels | join(', ') or 'no test results' }} passed.
+            satellite_content_upload_publish_description: "{{ __release_test_summary }}"
 
     - name: Promote on the test Satellite
       ansible.builtin.include_role:
@@ -96,7 +98,7 @@
         satellite_content_upload_validate_certs: "{{ __release_target.validate_certs | default(true) }}"
         satellite_content_upload_ca_path: "{{ __release_target.ca_path | default('') }}"
         satellite_content_upload_organization: "{{ __release_target.organization }}"
-        satellite_content_upload_promotions: "{{ release_promotions }}"
+        satellite_content_upload_promotions: "{{ release_promotions | map('combine', {'description': __release_test_summary}) | list }}"
       when: release_mode == 'promote'
 
     - name: Note when and where the release went

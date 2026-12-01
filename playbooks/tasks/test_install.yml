@@ -1,7 +1,8 @@
 ---
-# The test on one VM: install the release from Satellite, onboard to the test tenant, run the
-# Defender checks and any extra checks. Failures here stop the VM's test; individual Defender
-# checks only record a failed result. Offboarding happens in 05-test.yml, whatever happens here.
+# Installs the release on one test VM with release_install_method, after checking the VM's RHEL
+# version is in the release and that Satellite offers exactly that version, then fails unless that
+# version is installed. With the ansible method and a test onboarding package, also onboards the
+# VM; 05-test.yml offboards it again, whatever happens.
 
 - name: Check this VM's RHEL version is in the release
   ansible.builtin.assert:
@@ -64,7 +65,7 @@
   ansible.builtin.set_fact:
     __release_onboard_started: "{{ __release_onboard | bool }}"
 
-- name: Install the release, and onboard and check it with a test onboarding package
+- name: Install with the libre_devops.mde_linux role, onboarding with a test package
   ansible.builtin.include_role:
     name: libre_devops.mde_linux
   vars:
@@ -80,39 +81,30 @@
       {{ {'antivirusEngine': {'enforcementLevel': release_test_enforcement_level}}
          if (__release_onboard | bool and release_test_enforcement_level | length > 0) else {} }}
     mde_linux_managed_config_mode: merge
+  when: release_install_method == 'ansible'
+
+- name: Install through the Puppet server
+  ansible.builtin.include_tasks: install_puppet.yml
+  when: release_install_method == 'puppet_agent'
 
 - name: Read the installed packages after the install
   ansible.builtin.package_facts:
 
-- name: Read the service state
-  ansible.builtin.systemd_service:
-    name: mdatp
-  register: __release_service
-
-- name: Record the install checks
-  vars:
+- name: Note the version installed
+  ansible.builtin.set_fact:
     __release_installed: >-
       {{ ansible_facts.packages[__release_manifest.package] | default([])
          | map(attribute='version') | zip(ansible_facts.packages[__release_manifest.package] | default([]) | map(attribute='release'))
          | map('join', '-') | list }}
-  ansible.builtin.set_fact:
-    __release_checks: >-
-      {{ __release_checks + [
-           {'name': 'Release version installed from Satellite',
-            'passed': __release_installed == [__release_evr],
-            'detail': 'installed: ' ~ (__release_installed | join(', ') or 'nothing')
-                      ~ ', before: ' ~ (__release_before if __release_before != '-' else 'not installed')},
-           {'name': 'Service running',
-            'passed': __release_service.status.ActiveState == 'active',
-            'detail': 'mdatp is ' ~ __release_service.status.ActiveState}
-         ] + ([{'name': 'Onboarded, licensed and healthy' ~ (', connectivity test passed' if release_test_verify_connectivity else ''),
-                'passed': true,
-                'detail': 'checked by libre_devops.mde_linux'}] if __release_onboard | bool else []) }}
 
-- name: Run the Defender checks
-  ansible.builtin.include_tasks: defender_checks.yml
-  when: __release_onboard | bool
-
-- name: Run the extra checks
-  ansible.builtin.include_tasks: "{{ release_test_extra_tasks }}"
-  when: release_test_extra_tasks | length > 0
+- name: Check the release's version is installed
+  ansible.builtin.assert:
+    that:
+      - __release_installed == [__release_evr]
+    fail_msg: >-
+      {{ __release_manifest.package }} is {{ ('at ' ~ __release_installed | join(', ')) if __release_installed else 'not installed' }}
+      after the install, not at {{ __release_evr }}
+      (before: {{ __release_before if __release_before != '-' else 'not installed' }}).
+    success_msg: >-
+      {{ __release_manifest.package }} {{ __release_evr }} installed
+      (before: {{ __release_before if __release_before != '-' else 'not installed' }}).

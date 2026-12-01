@@ -3,26 +3,32 @@
 release_bootstrap_key_files:
   - ~/.ssh/id_ed25519.pub
 
-# What `just test` does on them. Without an onboarding package it installs the exact version
-# and checks the package and service. With a test tenant's onboarding and offboarding packages
-# (both kept encrypted with ansible-vault) it also onboards each VM, runs the Defender checks
-# below, and offboards it again whatever the checks found.
+# How `just test` installs the release: ansible (the libre_devops.mde_linux role), or
+# puppet_agent (your Puppet server installs it; see the Puppet settings below).
+release_install_method: ansible
+
+# With a test tenant's onboarding and offboarding packages (both kept encrypted with
+# ansible-vault), each VM is onboarded for the checks and offboarded again whatever they found.
+# Without them, the checks that need an onboarded device are skipped with the reason.
 release_test_onboarding_file: ""   # for example files/test-tenant/mdatp_onboard.json
 release_test_offboarding_file: ""  # for example files/test-tenant/mdatp_offboard.json
 
-# The enforcement level the test VMs run with, so the real-time protection and EICAR checks
-# have something to test. Empty leaves whatever policy the VMs get.
+# The enforcement level the test VMs run with when onboarded, so the real-time protection and
+# EICAR checks have something to test. Empty leaves whatever policy the VMs get.
 release_test_enforcement_level: real_time
 
-# Checks to run on onboarded VMs. Remove any you do not want.
-release_test_checks:
-  - definitions          # security intelligence updates and is up to date
-  - engine               # antivirus engine loaded
-  - real_time_protection # enabled and available
-  - quick_scan           # mdatp scan quick completes
-  - eicar                # the EICAR test file is detected and removed (raises an alert in the tenant)
-  - health_issues        # mdatp health reports no issues
+# The checks (libre_devops.mde_linux_checks) and the report (libre_devops.test_results_report)
+# take their own variables. For example, for test VMs with no route to Defender's cloud:
+# mde_linux_checks_online: false
 
-# Your own checks: a tasks file run on each VM after the built-in ones. Add results to
-# __release_checks as {name, passed, detail} to have them in the report.
+# Your own checks: a tasks file run on each VM after the built-in ones. Put the results in a fact
+# whose name ends in _test_results, in the report role's format, to have them in the report.
 release_test_extra_tasks: ""
+
+# With release_install_method: puppet_agent. The VMs must already be agents of the server, with
+# signed certificates, classified with the mde_linux class.
+# release_puppet_server: puppet.example.com
+# release_puppet_environment: test
+# release_puppet_pin_host: puppet.example.com      # a host in this inventory
+# release_puppet_pin_file: /etc/puppetlabs/code/environments/test/data/pin.yaml
+# release_puppet_pin_tasks: ""                     # or your own tasks, for code deployed from git

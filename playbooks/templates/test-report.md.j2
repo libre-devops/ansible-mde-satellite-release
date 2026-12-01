@@ -2,28 +2,11 @@
 
 Tested {{ __release_report.tested }}. Overall: **{{ 'PASSED' if __release_report.results.values() | rejectattr('passed') | list | length == 0 else 'FAILED' }}**.
 
-| RHEL | Test VM | Version | Onboarded | Offboarded | Result |
-|---|---|---|---|---|---|
+| RHEL | Test VM | Version | Installed by | Passed | Failed | Errors | Waived | Skipped | Onboarded | Offboarded | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
 {% for host, result in __release_report.results | dictsort %}
-| {{ result.label | default('?') }} | {{ host }} | {{ result.version | default('?') }} | {{ 'yes' if result.onboarded | default(false) else 'no' }} | {{ 'yes' if result.offboarded | default(false) else ('n/a' if not result.onboarded | default(false) else 'NO') }} | {{ 'Passed' if result.passed else 'FAILED: ' ~ result.message }} |
+{% set summary = result.summary | default({}) %}
+| {{ result.label | default('?') }} | {{ host }} | {{ result.version | default('?') }} | {{ result.install_method | default('?') }} | {{ summary.passed | default(0) }} | {{ summary.failed | default(0) }} | {{ summary.error | default(0) }} | {{ summary.waived | default(0) }} | {{ summary.skipped | default(0) }} | {{ 'yes' if result.onboarded | default(false) else 'no' }} | {{ 'yes' if result.offboarded | default(false) else ('n/a' if not result.onboarded | default(false) else 'NO') }} | {{ 'Passed' if result.passed else 'FAILED: ' ~ (result.message | replace('|', '/')) }} |
 {% endfor %}
 
-{% for host, result in __release_report.results | dictsort %}
-## {{ host }}
-
-| Check | Result | Detail |
-|---|---|---|
-{% for check in result.checks | default([]) %}
-| {{ check.name }} | {{ 'Passed' if check.passed else 'FAILED' }} | {{ check.detail | string | replace('|', '/') | replace('\n', ' ') }} |
-{% else %}
-| No checks ran | FAILED | {{ result.message | default('') }} |
-{% endfor %}
-
-{% endfor %}
-## Release files
-
-| RHEL | File | SHA-256 |
-|---|---|---|
-{% for package in __release_manifest.packages %}
-| {{ package.label }} | `{{ package.filename }}` | `{{ package.checksum | default('') }}` |
-{% endfor %}
+Every check, with its reason when it was skipped or waived, is in the full report: `{{ __release_report.report }}/test-results.html` (also `.md`, `.json` and the JUnit `.xml`).

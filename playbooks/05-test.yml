@@ -1,9 +1,14 @@
 ---
-# Stage 5: on each test VM, check the test Satellite offers exactly the version in the
-# manifest and install it. With a test tenant's onboarding package, also onboard it, run the
-# Defender checks (security intelligence, engine, real-time protection, quick scan, EICAR,
-# health issues) and offboard it again, whatever the checks found. Results go to
-# artifacts/test-report.json and test-report.md, which the release stage reads.
+# Stage 5: test the release on the test VMs, in phases (release_test_phase):
+#   all       install, then check (the default)
+#   install   install it with release_install_method, and check that version is installed
+#   check     run libre_devops.mde_linux_checks and write the report, comparing each VM with its
+#             snapshot when release_test_compare is set
+#   snapshot  record each VM before a change, for a later check to compare with
+# With a test tenant's onboarding package (ansible method, phase all), each VM is onboarded for
+# the checks and offboarded again afterwards, whatever happened. The report goes to
+# release_test_report_dir (JSON, HTML, Markdown and JUnit), and a summary to
+# artifacts/test-report.json, which the release stage reads.
 #
 # The VMs must be registered to the test Satellite (or its lifecycle environment) that the
 # stage step published to.
@@ -19,19 +24,65 @@
     __release_expected: >-
       {{ __release_manifest.packages | selectattr('label', 'equalto', __release_label) | first | default({}) }}
     __release_evr: "{{ __release_expected.version | default('') }}-{{ __release_expected.release | default('') }}"
+    __release_evrs: >-
+      {{ __release_manifest.packages | map(attribute='version') | zip(__release_manifest.packages | map(attribute='release'))
+         | map('join', '-') | unique | list }}
+    __release_versions: "{{ __release_manifest.packages | map(attribute='version') | unique | list }}"
     __release_onboard: "{{ release_test_onboarding_file | length > 0 }}"
+    __release_snapshot: "{{ release_test_snapshot_dir }}/{{ inventory_hostname }}.json"
+    __release_snapshot_version: >-
+      {{ (lookup('ansible.builtin.file', __release_snapshot, errors='ignore') | default('{}', true) | from_json).version | default('') }}
   tasks:
+    - name: Check the phase, the method and onboarding go together
+      ansible.builtin.assert:
+        that:
+          - release_test_phase in ['all', 'install', 'check', 'snapshot']
+          - release_install_method in ['ansible', 'puppet_agent']
+          - not __release_onboard | bool or (release_install_method == 'ansible' and release_test_phase == 'all')
+        fail_msg: >-
+          release_test_phase is all, install, check or snapshot, and release_install_method ansible
+          or puppet_agent. Onboarding with a test package needs the ansible method and phase all,
+          so each VM is offboarded in the same run; with Puppet, onboarding is the Puppet code's job.
+        quiet: true
+
     - name: Start with no results
       ansible.builtin.set_fact:
-        __release_checks: []
         __release_error: ""
         __release_onboard_started: false
         __release_offboarded: false
+        # Whether this VM is being rolled back: its release is older than its snapshot's version.
+        __release_rollback: >-
+          {{ release_test_compare | bool and release_test_phase in ['all', 'check'] and __release_snapshot_version | length > 0
+             and __release_expected.version | default('') is ansible.builtin.version(__release_snapshot_version, '<') }}
 
     - name: Test, then offboard whatever happened
       block:
-        - name: Install, onboard and check
-          ansible.builtin.include_tasks: tasks/test_vm.yml
+        - name: Install the release
+          ansible.builtin.include_tasks: tasks/test_install.yml
+          when: release_test_phase in ['all', 'install']
+
+        - name: Record each VM before the change
+          ansible.builtin.include_role:
+            name: libre_devops.mde_linux_checks
+          vars:
+            mde_linux_checks_profile: health
+            mde_linux_checks_quick_scan: false
+            mde_linux_checks_snapshot_to: "{{ __release_snapshot }}"
+          when: release_test_phase == 'snapshot'
+
+        # A release older than the snapshot's version is a rollback, and is checked as one.
+        - name: Check the release
+          ansible.builtin.include_role:
+            name: libre_devops.mde_linux_checks
+          vars:
+            mde_linux_checks_expected_version: "{{ __release_expected.version }}"
+            mde_linux_checks_compare_to: "{{ __release_snapshot if release_test_compare | bool else '' }}"
+            mde_linux_checks_compare_expect: "{{ 'downgrade' if __release_rollback | bool else 'upgrade' }}"
+          when: release_test_phase in ['all', 'check']
+
+        - name: Run the extra checks
+          ansible.builtin.include_tasks: "{{ release_test_extra_tasks }}"
+          when: release_test_extra_tasks | length > 0 and release_test_phase in ['all', 'check']
       rescue:
         - name: Note what stopped the test
           ansible.builtin.set_fact:
@@ -57,71 +108,146 @@
                   {{ (__release_error ~ ' ') if __release_error else '' }}Offboarding failed:
                   {{ ansible_failed_result.msg | default('failed') }}. Offboard it in the portal before deleting it.
 
-        - name: Note the result
-          ansible.builtin.set_fact:
-            __release_result:
-              label: "{{ __release_label }}"
-              version: "{{ __release_evr }}"
-              onboarded: "{{ __release_onboard_started | bool }}"
-              offboarded: "{{ __release_offboarded | bool }}"
-              checks: "{{ __release_checks }}"
-              passed: >-
-                {{ __release_error | length == 0
-                   and __release_checks | length > 0
-                   and __release_checks | rejectattr('passed') | list | length == 0
-                   and (__release_offboarded | bool or not __release_onboard_started | bool) }}
-              message: >-
-                {{ __release_error if __release_error
-                   else ('Failed: ' ~ (__release_checks | rejectattr('passed') | map(attribute='name') | join(', ')))
-                   if __release_checks | rejectattr('passed') | list | length > 0
-                   else 'Passed' }}
+    # Only for the VMs being rolled back, so a waiver written for a rollback can never hide the
+    # same failure in an upgrade.
+    - name: Add the rollback waivers for the VMs being rolled back
+      ansible.builtin.set_fact:
+        test_results_report_waivers: >-
+          {{ test_results_report_waivers | default([])
+             + release_test_rollback_waivers | map('combine', {'hosts': __release_rollback_hosts}) | list }}
+      vars:
+        __release_rollback_hosts: >-
+          {{ ansible_play_hosts | zip(ansible_play_hosts | map('extract', hostvars, '__release_rollback'))
+             | selectattr(1) | map(attribute=0) | list }}
+      run_once: true
+      when: release_test_rollback_waivers | length > 0 and __release_rollback_hosts | length > 0
 
-- name: Write the test report
+    # The report's verdict decides the result; the last play fails the stage when it fails, after
+    # every VM has been offboarded and the summary written.
+    - name: Write the report
+      ansible.builtin.include_role:
+        name: libre_devops.test_results_report
+      vars:
+        test_results_report_dir: >-
+          {{ (release_test_snapshot_dir ~ '/test-results') if release_test_phase == 'snapshot' else release_test_report_dir }}
+        # A snapshot comes before a release starts, so it has no manifest to name a version from.
+        test_results_report_title: >-
+          {{ (release_package ~ ' before the change') if release_test_phase == 'snapshot'
+             else (__release_manifest.package ~ ' ' ~ __release_versions | join(', ') ~ ': release test') }}
+        test_results_report_properties:
+          package: "{{ release_package if release_test_phase == 'snapshot' else __release_manifest.package }}"
+          version: "{{ '' if release_test_phase == 'snapshot' else __release_versions | join(', ') }}"
+          install_method: "{{ release_install_method }}"
+          phase: "{{ release_test_phase }}"
+        test_results_report_compare_to: >-
+          {{ (release_test_snapshot_dir ~ '/test-results/test-results.json')
+             if release_test_compare | bool and release_test_phase != 'snapshot' else '' }}
+        test_results_report_enforce: false
+      when: release_test_phase != 'install'
+
+    - name: Note the result
+      ansible.builtin.set_fact:
+        __release_result:
+          label: "{{ __release_label }}"
+          version: "{{ '' if release_test_phase == 'snapshot' else __release_evr }}"
+          phase: "{{ release_test_phase }}"
+          install_method: "{{ release_install_method }}"
+          onboarded: "{{ __release_onboard_started | bool }}"
+          offboarded: "{{ __release_offboarded | bool }}"
+          error: "{{ __release_error }}"
+
+- name: Record the results
   hosts: localhost
   gather_facts: false
   roles:
     - role: release
+  vars:
+    # A VM that was unreachable, or never got as far as the test, counts as failed.
+    __release_results: >-
+      {%- set results = namespace(by_host={}) -%}
+      {%- for host in groups['release_test'] | default([]) -%}
+      {%- set results.by_host = results.by_host | combine({host: hostvars[host]['__release_result']
+            | default({'error': 'Unreachable, or the test did not run'})}) -%}
+      {%- endfor -%}
+      {{ results.by_host }}
   tasks:
     - name: Read the manifest
       ansible.builtin.include_tasks: tasks/read_manifest.yml
+      when: release_test_phase != 'snapshot'
 
-    # A VM that was unreachable, or never got as far as the test, counts as failed.
-    - name: Write artifacts/test-report.json
-      ansible.builtin.copy:
-        dest: "{{ release_test_report }}"
-        mode: "0644"
-        content: >-
-          {%- set report = namespace(results={}) -%}
-          {%- for host in groups['release_test'] | default([]) -%}
-          {%- set report.results = report.results | combine({host: hostvars[host]['__release_result']
-                | default({'passed': false, 'message': 'Unreachable, or the test did not run'})}) -%}
-          {%- endfor -%}
-          {{ {'tested': now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ'), 'results': report.results} | to_nice_json(indent=2) }}
+    - name: Record an install, or check a snapshot
+      when: release_test_phase in ['install', 'snapshot']
+      block:
+        - name: Record the install in the manifest
+          ansible.builtin.include_tasks: tasks/write_manifest.yml
+          vars:
+            __release_stage: installed
+            __release_stage_details: "{{ __release_results }}"
+          when: release_test_phase == 'install'
 
-    - name: Record the stage in the manifest
-      ansible.builtin.include_tasks: tasks/write_manifest.yml
+        - name: Fail if any VM failed
+          ansible.builtin.assert:
+            that:
+              - __release_results.values() | selectattr('error') | list | length == 0
+            fail_msg: >-
+              {{ __release_results | dict2items | selectattr('value.error') | map(attribute='key')
+                 | zip(__release_results | dict2items | selectattr('value.error') | map(attribute='value.error'))
+                 | map('join', ': ') | join('; ') }}
+            quiet: true
+
+    - name: Record a test
+      when: release_test_phase in ['all', 'check']
       vars:
-        __release_stage: tested
-        __release_stage_details: "{{ lookup('ansible.builtin.file', release_test_report) | from_json }}"
+        __release_report_file: "{{ release_test_report_dir }}/test-results.json"
+        __release_full_report: "{{ lookup('ansible.builtin.file', __release_report_file, errors='ignore') | default('{}', true) | from_json }}"
+        __release_verdicts: "{{ __release_full_report.hosts | default([]) | items2dict(key_name='host', value_name='verdict') }}"
+        __release_reasons: "{{ __release_full_report.hosts | default([]) | items2dict(key_name='host', value_name='reasons') }}"
+        __release_summaries: "{{ __release_full_report.hosts | default([]) | items2dict(key_name='host', value_name='summary') }}"
+      block:
+        - name: Write artifacts/test-report.json
+          ansible.builtin.copy:
+            dest: "{{ release_test_report }}"
+            mode: "0644"
+            content: >-
+              {%- set report = namespace(results={}) -%}
+              {%- for host, result in __release_results.items() -%}
+              {%- set verdict = __release_verdicts[host] | default('missing') -%}
+              {%- set reasons = __release_reasons[host] | default(['No results in ' ~ __release_report_file]) -%}
+              {%- set passed = not result.error and verdict == 'passed'
+                               and (result.offboarded | default(false) or not result.onboarded | default(false)) -%}
+              {%- set report.results = report.results | combine({host: result | combine({
+                    'passed': passed,
+                    'summary': __release_summaries[host] | default({}),
+                    'message': 'Passed' if passed else (result.error or reasons | join(' ') or 'Failed')})}) -%}
+              {%- endfor -%}
+              {{ {'tested': now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                  'report': release_test_report_dir,
+                  'results': report.results} | to_nice_json(indent=2) }}
 
-    - name: Write artifacts/test-report.md
-      ansible.builtin.template:
-        src: templates/test-report.md.j2
-        dest: "{{ release_test_report_markdown }}"
-        mode: "0644"
-      vars:
-        __release_report: "{{ lookup('ansible.builtin.file', release_test_report) | from_json }}"
+        - name: Record the stage in the manifest
+          ansible.builtin.include_tasks: tasks/write_manifest.yml
+          vars:
+            __release_stage: tested
+            __release_stage_details: "{{ lookup('ansible.builtin.file', release_test_report) | from_json }}"
 
-    - name: Show the results
-      ansible.builtin.debug:
-        msg: >-
-          {{ (lookup('ansible.builtin.file', release_test_report) | from_json).results
-             | dict2items | map(attribute='key') | zip((lookup('ansible.builtin.file', release_test_report) | from_json).results
-             | dict2items | map(attribute='value') | map(attribute='message', default='?')) | map('join', ': ') | list }}
+        - name: Write artifacts/test-report.md
+          ansible.builtin.template:
+            src: templates/test-report.md.j2
+            dest: "{{ release_test_report_markdown }}"
+            mode: "0644"
+          vars:
+            __release_report: "{{ lookup('ansible.builtin.file', release_test_report) | from_json }}"
 
-    - name: Fail if any VM failed
-      ansible.builtin.assert:
-        that:
-          - (lookup('ansible.builtin.file', release_test_report) | from_json).results.values() | rejectattr('passed') | list | length == 0
-        fail_msg: Testing failed on at least one VM. See {{ release_test_report }}.
-        quiet: true
+        - name: Show the results
+          ansible.builtin.debug:
+            msg: >-
+              {{ (lookup('ansible.builtin.file', release_test_report) | from_json).results | dict2items
+                 | map(attribute='key') | zip((lookup('ansible.builtin.file', release_test_report) | from_json).results
+                 | dict2items | map(attribute='value') | map(attribute='message', default='?')) | map('join', ': ') | list }}
+
+        - name: Fail if any VM failed
+          ansible.builtin.assert:
+            that:
+              - (lookup('ansible.builtin.file', release_test_report) | from_json).results.values() | rejectattr('passed') | list | length == 0
+            fail_msg: Testing failed on at least one VM. See {{ release_test_report }} and {{ release_test_report_dir }}.
+            quiet: true

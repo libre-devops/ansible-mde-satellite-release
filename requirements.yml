@@ -1,27 +1,38 @@
 ---
-# The roles and collections the playbooks use. Pin the roles to release tags once they are
-# published; until then they track main.
+# The roles and collections the playbooks use, each role pinned to a release tag.
 roles:
   - name: libre_devops.rpm_repo_download
     src: https://github.com/libre-devops/ansible-role-rpm-repo-download.git
     scm: git
-    version: main
+    version: 1.1.0
   - name: libre_devops.satellite_content_upload
     src: https://github.com/libre-devops/ansible-role-satellite-content-upload.git
     scm: git
-    version: main
+    version: 1.1.0
   - name: libre_devops.aria_automation_deployment
     src: https://github.com/libre-devops/ansible-role-aria-automation-deployment.git
     scm: git
-    version: main
+    version: 1.0.0
   - name: libre_devops.ssh_bootstrap
     src: https://github.com/libre-devops/ansible-role-ssh-bootstrap.git
     scm: git
-    version: main
+    version: 1.0.0
   - name: libre_devops.mde_linux
     src: https://github.com/libre-devops/ansible-role-mde-linux.git
     scm: git
-    version: main
+    version: 1.2.0
+  - name: libre_devops.mde_linux_checks
+    src: https://github.com/libre-devops/ansible-role-mde-linux-checks.git
+    scm: git
+    version: 1.2.0
+  - name: libre_devops.test_results_report
+    src: https://github.com/libre-devops/ansible-role-test-results-report.git
+    scm: git
+    version: 1.0.1
+  - name: libre_devops.puppet_agent
+    src: https://github.com/libre-devops/ansible-role-puppet-agent.git
+    scm: git
+    version: 1.0.0
 
 collections:
   - name: theforeman.foreman

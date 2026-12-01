@@ -24,7 +24,8 @@
             or release_restart | bool
         fail_msg: >-
           {{ release_manifest }} holds a release that has not reached production yet
-          ({{ (__release_previous.content | b64decode | from_json).packages | map(attribute='filename') | join(', ') }}).
+          ({{ (__release_previous.content | default('e30=') | b64decode | from_json).packages | default([])
+              | map(attribute='filename') | join(', ') }}).
           Finish it, or start again with -e release_restart=true.
         quiet: true
 

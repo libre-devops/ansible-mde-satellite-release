@@ -18,27 +18,56 @@ release_version: latest
 release_source_url: https://packages.microsoft.com
 release_restart: false
 
-# Test VMs. Without an onboarding package the test installs the release and checks the
-# package and service only. With one (from a test tenant) it onboards, runs the Defender
-# checks in release_test_checks, and offboards with release_test_offboarding_file.
+# Test VMs.
 release_bootstrap_key_files:
   - ~/.ssh/id_ed25519.pub
+
+# How the test stage installs the release: ansible (the libre_devops.mde_linux role) or
+# puppet_agent (a Puppet or OpenVox server does it: the version is pinned in Hiera, the agent runs
+# once, and the stage checks the result).
+release_install_method: ansible
+
+# Which part of the test stage runs: all (install, then check), install, check, or snapshot (a
+# record of each VM before a change, which a later check compares with).
+release_test_phase: all
+
+# The checks are libre_devops.mde_linux_checks and the report libre_devops.test_results_report:
+# set their own variables (mde_linux_checks_*, test_results_report_*) in the inventory to tune them.
+release_test_report_dir: "{{ release_artifacts_dir }}/test-results"
+release_test_snapshot_dir: "{{ release_artifacts_dir }}/snapshots"
+# Compare each VM with its snapshot from release_test_snapshot_dir: an upgrade when the release
+# is newer than the snapshot's version, a rollback when it is older.
+release_test_compare: false
+# Waivers (in libre_devops.test_results_report's format) that apply only to the VMs being rolled
+# back, added to test_results_report_waivers for them. For what a rollback cannot avoid, such as an
+# offline VM's security intelligence going back to the older package's.
+release_test_rollback_waivers: []
+
+# With a test tenant's onboarding package (ansible method only), the test stage onboards each VM,
+# checks it, and offboards it with release_test_offboarding_file whatever happened.
 release_test_onboarding_file: ""
 release_test_offboarding_file: ""
 release_test_verify_connectivity: true
 release_test_enforcement_level: real_time
-release_test_checks:
-  - definitions
-  - engine
-  - real_time_protection
-  - quick_scan
-  - eicar
-  - health_issues
-release_test_retries: 30
-release_test_delay: 10
-release_test_command_timeout: 1800
-release_test_eicar_path: /tmp/release-test-eicar.com
+# A tasks file of your own checks, run on each VM after mde_linux_checks. Put the results in a fact
+# whose name ends in _test_results, in the report role's format, to have them in the report.
 release_test_extra_tasks: ""
+
+# Puppet (release_install_method: puppet_agent). The test VMs must already run the agent with a
+# signed certificate, and be classified with the mde_linux class.
+release_puppet_server: ""
+release_puppet_environment: ""
+# Where the version pin is written: a host in the inventory, a YAML file in the environment's Hiera
+# data on it, and the key. With code deployed from git (r10k, Code Manager), name a tasks file in
+# release_puppet_pin_tasks that commits and deploys the pin instead; it gets release_puppet_pin.
+release_puppet_pin_host: ""
+release_puppet_pin_file: ""
+release_puppet_pin_key: mde_linux::package_ensure
+release_puppet_pin_tasks: ""
+
+# Stage: instead of uploading, promote the newest content view version that holds the release
+# and nothing newer back to the test environments. For a rollback (release_mode: promote).
+release_stage_existing: false
 
 # Release
 release_mode: upload

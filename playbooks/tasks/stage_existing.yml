@@ -1,0 +1,85 @@
+---
+# For a rollback (release_stage_existing): instead of uploading, find in each of __release_target's
+# content views the newest version that holds the release and nothing newer of the package, and
+# promote it back to the content view's environments. Library and the environments before them
+# have moved on to newer versions, so the promotion is forced. Uploading the older file instead
+# would publish a version that still offers the newer one too.
+- name: Find and promote the versions that hold the release
+  module_defaults:
+    group/theforeman.foreman.foreman:
+      server_url: "{{ __release_target.server_url }}"
+      username: "{{ __release_target.username | default(omit, true) }}"
+      password: "{{ __release_target.password | default(omit, true) }}"
+      validate_certs: "{{ __release_target.validate_certs | default(true) }}"
+      ca_path: "{{ __release_target.ca_path | default(omit, true) }}"
+      organization: "{{ __release_target.organization }}"
+  block:
+    - name: List each content view's versions
+      theforeman.foreman.content_view_version_info:
+        content_view: "{{ item.name }}"
+      loop: "{{ __release_target.content_views | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: __release_view_versions
+
+    - name: List the package in every version
+      theforeman.foreman.resource_info:
+        resource: packages
+        search: 'name = "{{ __release_manifest.package }}"'
+        params:
+          content_view_version_id: "{{ item.1.id }}"
+      loop: "{{ __release_view_versions.results | subelements('content_view_versions') }}"
+      loop_control:
+        label: "{{ item.0.item.name }} {{ item.1.version }}"
+      register: __release_version_packages
+
+    - name: Choose, in each content view, the newest version holding the release and nothing newer
+      vars:
+        __release_candidates: >-
+          {%- set found = namespace(items=[]) -%}
+          {%- for result in __release_version_packages.results -%}
+          {%- set evrs = result.resources | map(attribute='version') | zip(result.resources | map(attribute='release'))
+                         | map('join', '-') | list -%}
+          {%- set newer = result.resources | map(attribute='version')
+                          | select('ansible.builtin.version', __release_versions | first, '>') | list -%}
+          {%- if evrs | intersect(__release_evrs) | length > 0 and newer | length == 0 -%}
+          {%- set found.items = found.items + [{'content_view': result.item.0.item.name, 'id': result.item.1.id,
+                'version': result.item.1.version | string, 'to': result.item.0.item.lifecycle_environments}] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ found.items }}
+      ansible.builtin.set_fact:
+        __release_existing: >-
+          {%- set chosen = namespace(items=[]) -%}
+          {%- for view in __release_target.content_views | default([]) -%}
+          {%- set mine = __release_candidates | selectattr('content_view', 'equalto', view.name) | sort(attribute='id') | list -%}
+          {%- if mine | length > 0 -%}
+          {%- set chosen.items = chosen.items + [{'content_view': view.name, 'version': (mine | last).version,
+                'to': view.lifecycle_environments, 'force': true}] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ chosen.items }}
+
+    - name: Stop unless every content view has such a version
+      ansible.builtin.assert:
+        that:
+          - __release_existing | length == __release_target.content_views | default([]) | length
+        fail_msg: >-
+          No version of {{ __release_target.content_views | map(attribute='name') | difference(__release_existing | map(attribute='content_view'))
+          | join(', ') }} holds {{ __release_manifest.package }} {{ __release_evrs | join(', ') }} and nothing newer.
+          Stage it the usual way (without release_stage_existing) before staging a newer version, so a
+          version that offers only it exists to roll back to.
+        quiet: true
+
+- name: Promote them to the content views' environments
+  ansible.builtin.include_role:
+    name: libre_devops.satellite_content_upload
+    tasks_from: promote
+  vars:
+    satellite_content_upload_server_url: "{{ __release_target.server_url }}"
+    satellite_content_upload_username: "{{ __release_target.username | default('') }}"
+    satellite_content_upload_password: "{{ __release_target.password | default('') }}"
+    satellite_content_upload_validate_certs: "{{ __release_target.validate_certs | default(true) }}"
+    satellite_content_upload_ca_path: "{{ __release_target.ca_path | default('') }}"
+    satellite_content_upload_organization: "{{ __release_target.organization }}"
+    satellite_content_upload_promotions: "{{ __release_existing }}"

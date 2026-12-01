@@ -7,6 +7,8 @@ Done. The next release starts with: just download
 just release
 {%- elif 'tested' in stages -%}
 Fix the failures in {{ release_test_report }}, then: just test
+{%- elif 'installed' in stages -%}
+Check it: just test -e release_test_phase=check
 {%- elif 'staged' in stages -%}
 Build the test VMs (or: just provision), add them to the inventory, then: just bootstrap, then: just test
 {%- else -%}

@@ -1,6 +1,7 @@
 ---
 # Stage 2: upload the downloaded RPMs to the test Satellite and publish and promote its
-# content views, so the test VMs can install them.
+# content views, so the test VMs can install them. For a rollback, -e release_stage_existing=true
+# promotes the content view versions that already hold the release back instead.
 - name: Stage the release on the test Satellite
   hosts: localhost
   gather_facts: false
@@ -15,7 +16,15 @@
       vars:
         __release_target: "{{ release_test_satellite }}"
 
+    # A rollback promotes the earlier content view version back instead (release_stage_existing).
+    - name: Promote the versions that already hold the release
+      ansible.builtin.include_tasks: tasks/stage_existing.yml
+      vars:
+        __release_target: "{{ release_test_satellite }}"
+      when: release_stage_existing | bool
+
     - name: Upload to the test Satellite
+      when: not release_stage_existing | bool
       ansible.builtin.include_role:
         name: libre_devops.satellite_content_upload
       vars:
@@ -34,3 +43,6 @@
       ansible.builtin.include_tasks: tasks/write_manifest.yml
       vars:
         __release_stage: staged
+        __release_stage_details:
+          method: "{{ 'promoted existing versions' if release_stage_existing | bool else 'uploaded' }}"
+          versions: "{{ __release_existing | default([]) }}"

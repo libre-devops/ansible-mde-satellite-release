@@ -16,6 +16,11 @@
 - name: Note the manifest and a description of the release
   ansible.builtin.set_fact:
     __release_manifest: "{{ __release_manifest_file.content | b64decode | from_json }}"
+    __release_versions: "{{ (__release_manifest_file.content | b64decode | from_json).packages | map(attribute='version') | unique | list }}"
+    __release_evrs: >-
+      {{ (__release_manifest_file.content | b64decode | from_json).packages | map(attribute='version')
+         | zip((__release_manifest_file.content | b64decode | from_json).packages | map(attribute='release'))
+         | map('join', '-') | unique | list }}
     __release_description: >-
       {{ (__release_manifest_file.content | b64decode | from_json).package }}
       {{ (__release_manifest_file.content | b64decode | from_json).packages | map(attribute='version') | unique | join(', ') }}

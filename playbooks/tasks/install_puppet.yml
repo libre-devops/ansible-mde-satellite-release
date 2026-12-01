@@ -1,0 +1,66 @@
+---
+# The puppet_agent install method on one test VM: point the agent at the Puppet server and the
+# environment under test, pin the release in that environment's Hiera data, and run the agent
+# once. The Puppet server installs the package; test_install.yml then checks the version.
+#
+# The VM must already be an agent of that server, with a signed certificate, and be classified
+# with the mde_linux class, which installs mdatp at the version in release_puppet_pin_key.
+
+- name: Check the Puppet settings
+  ansible.builtin.assert:
+    that:
+      - release_puppet_server | length > 0
+      - release_puppet_environment | length > 0
+      - release_puppet_pin_tasks | length > 0 or (release_puppet_pin_host | length > 0 and release_puppet_pin_file | length > 0)
+      - __release_versions | length == 1
+    fail_msg: >-
+      The puppet_agent method needs release_puppet_server, release_puppet_environment, and either
+      release_puppet_pin_host with release_puppet_pin_file or release_puppet_pin_tasks; and one
+      version for every RHEL version in the release, since one pin serves them all (this release
+      has {{ __release_versions | join(', ') }}).
+    quiet: true
+
+- name: Point the agent at the Puppet server and the environment under test
+  community.general.ini_file:
+    path: /etc/puppetlabs/puppet/puppet.conf
+    section: agent
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop:
+    - { option: server, value: "{{ release_puppet_server }}" }
+    - { option: environment, value: "{{ release_puppet_environment }}" }
+  loop_control:
+    label: "{{ item.option }} = {{ item.value }}"
+
+# One pin for every VM, written once. A version without its release matches any release of it,
+# so the pin carries the release only when every RHEL version has the same one.
+- name: Note the pin
+  ansible.builtin.set_fact:
+    release_puppet_pin: "{{ __release_evrs[0] if __release_evrs | length == 1 else __release_versions[0] }}"
+
+- name: Pin the release in the environment's Hiera data
+  ansible.builtin.copy:
+    dest: "{{ release_puppet_pin_file }}"
+    content: |
+      ---
+      # Written by ansible-mde-satellite-release: the version of {{ __release_manifest.package }} this
+      # environment installs.
+      {{ release_puppet_pin_key }}: {{ release_puppet_pin | to_json }}
+    mode: "0644"
+  delegate_to: "{{ release_puppet_pin_host }}"
+  run_once: true
+  when: release_puppet_pin_tasks | length == 0
+
+- name: Pin the release with your own tasks
+  ansible.builtin.include_tasks: "{{ release_puppet_pin_tasks }}"
+  args:
+    apply:
+      run_once: true
+  when: release_puppet_pin_tasks | length > 0
+
+- name: Run the Puppet agent once
+  ansible.builtin.include_role:
+    name: libre_devops.puppet_agent
+  vars:
+    puppet_agent_action: run

@@ -1,8 +1,9 @@
-# Development tools only. The role itself has no Python dependencies.
+# The control node's Python tools: Ansible, requests (which theforeman.foreman needs to reach
+# Satellite), and the linters.
 [project]
 name = "ansible-mde-satellite-release"
 version = "0.0.0"
-description = "Development tools for the ansible-mde-satellite-release playbooks"
+description = "The control node's tools for the ansible-mde-satellite-release playbooks"
 requires-python = ">=3.12"
 dependencies = []
 
@@ -10,6 +11,7 @@ dependencies = []
 dev = [
   "ansible-core>=2.21,<2.22",
   "ansible-lint>=26.10,<27",
+  "requests>=2.32,<3",
   "yamllint>=1.38,<2",
   "zizmor>=1.16,<2",
 ]

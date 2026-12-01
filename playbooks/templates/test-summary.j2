@@ -1,0 +1,10 @@
+{#- One line on the release and its test, for the content view version's description. -#}
+{%- set parts = namespace(hosts=[]) -%}
+{%- for host, result in (__release_report.results | default({})) | dictsort -%}
+{%- set summary = result.summary | default({}) -%}
+{%- set parts.hosts = parts.hosts + [(result.label | default('?')) ~ ' on ' ~ host ~ ' ' ~ ('passed' if result.passed else 'FAILED')
+      ~ ' (' ~ (summary.passed | default(0)) ~ ' of ' ~ (summary.ran | default(0)) ~ ' checks passed, '
+      ~ ((summary.waived | default(0) | string) ~ ' waived, ' if summary.waived | default(0) > 0 else '')
+      ~ (summary.skipped | default(0)) ~ ' skipped)'] -%}
+{%- endfor -%}
+{{ __release_description | trim }}. Tested {{ __release_report.tested | default('not tested') }}: {{ parts.hosts | join('; ') if parts.hosts else 'no test results' }}.

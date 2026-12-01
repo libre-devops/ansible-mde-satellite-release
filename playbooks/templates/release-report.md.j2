@@ -23,10 +23,10 @@
 | RHEL | Test VM | Version | Checks passed | Result |
 |---|---|---|---|---|
 {% for host, result in __release_report.results | dictsort %}
-| {{ result.label | default('?') }} | {{ host }} | {{ result.version | default('?') }} | {{ result.checks | default([]) | selectattr('passed') | list | length }} of {{ result.checks | default([]) | length }} | {{ 'Passed' if result.passed else 'FAILED: ' ~ result.message }} |
+| {{ result.label | default('?') }} | {{ host }} | {{ result.version | default('?') }} | {{ (result.summary | default({})).passed | default(0) }} of {{ (result.summary | default({})).ran | default(0) }} run ({{ (result.summary | default({})).waived | default(0) }} waived, {{ (result.summary | default({})).skipped | default(0) }} skipped) | {{ 'Passed' if result.passed else 'FAILED: ' ~ result.message }} |
 {% endfor %}
 
-Full results: `test-report.md` and `test-report.json` next to this file.
+Full results: `test-report.md` next to this file, and the report in `{{ __release_report.report | default('test-results') }}`.
 {% else %}
 No test results: released with release_skip_test_check.
 {% endif %}
