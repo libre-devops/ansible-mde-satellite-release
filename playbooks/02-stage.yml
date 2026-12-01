@@ -81,6 +81,13 @@
         satellite_content_upload_content_views: "{{ __release_target.content_views | default([]) }}"
         satellite_content_upload_publish_description: "{{ __release_description }}"
 
+    # An older release uploaded after a newer one has no version that offers it alone yet.
+    - name: Make sure each content view offers the release and nothing newer
+      ansible.builtin.include_tasks: tasks/stage_filtered.yml
+      vars:
+        __release_target: "{{ release_test_satellite }}"
+      when: __release_stage_mode == 'auto' and not __release_promote_existing | bool
+
     - name: Record the stage in the manifest
       ansible.builtin.include_tasks: tasks/write_manifest.yml
       vars:

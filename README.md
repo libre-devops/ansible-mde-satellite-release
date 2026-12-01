@@ -246,7 +246,7 @@ just test -e release_test_phase=check -e release_test_compare=true
 just release
 ```
 
-Uploading the older package again would publish a content view version that still offers the newer one too, since a repository keeps what was uploaded to it. So the stage stage first looks in each content view for the newest version that holds the release and nothing newer of the package, and promotes it back to the content view's environments, forced, as Library and the environments before them have moved on. Such a version exists when the earlier version was staged before the newer one. With `release_stage_existing: auto`, the default, the stage uploads when there is none, which for an older version publishes one that offers the newer version too; set it to `true` for a rollback, to stop instead. Rolling back needs `release_mode: promote`.
+Uploading the older package again would publish a content view version that still offers the newer one too, since a repository keeps what was uploaded to it. So the stage stage first looks in each content view for the newest version that holds the release and nothing newer of the package, and promotes it back to the content view's environments, forced, as Library and the environments before them have moved on. When there is none, as when the older version was uploaded after the newer one, the stage (with `release_stage_existing: auto`, the default) publishes one: it adds a temporary exclude filter for the newer versions to the content view, limited to the release's repositories, publishes and promotes a version, and removes the filter again, so later publishes are whole. Either way Satellite stops offering the newer version. Set `release_stage_existing: true` to stop instead of publishing. Rolling back needs `release_mode: promote`.
 
 With the `puppet_agent` method, the older pin makes the agent downgrade the package, and the checks, comparing with the snapshot, expect an older version.
 
@@ -328,7 +328,7 @@ All of them live in the inventory, so the playbooks never need editing.
 
 | Variable | Description |
 |---|---|
-| `release_stage_existing` | `auto` (default): promote the content view versions that already hold the release and nothing newer when every content view has one, and upload otherwise. `true`: require that, for a [rollback](#rolling-back). `false`: always upload. |
+| `release_stage_existing` | `auto` (default): promote the content view versions that already hold the release and nothing newer when every content view has one; otherwise upload, and for a content view whose repositories hold newer versions, publish one without them through a temporary filter. `true`: require an existing version, for a [rollback](#rolling-back). `false`: always upload, with no filter. |
 
 Defaults for every variable are in [`playbooks/roles/release/defaults/main.yml`](./playbooks/roles/release/defaults/main.yml). They have the lowest precedence, so your inventory always wins.
 

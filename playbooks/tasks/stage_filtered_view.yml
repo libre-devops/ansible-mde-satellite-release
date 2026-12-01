@@ -1,0 +1,83 @@
+---
+# One content view (__release_view) with no version that offers the release and nothing newer:
+# publish one, leaving the package's newer versions out of the release's repositories through a
+# temporary exclude filter, promote it to the content view's environments, and remove the filter so
+# later publishes are whole again.
+- name: "Publish a version that offers the release and nothing newer: {{ __release_view.name }}"
+  module_defaults:
+    group/theforeman.foreman.foreman:
+      server_url: "{{ __release_target.server_url }}"
+      username: "{{ __release_target.username | default(omit, true) }}"
+      password: "{{ __release_target.password | default(omit, true) }}"
+      validate_certs: "{{ __release_target.validate_certs | default(true) }}"
+      ca_path: "{{ __release_target.ca_path | default(omit, true) }}"
+      organization: "{{ __release_target.organization }}"
+  vars:
+    __release_filter: "{{ __release_manifest.package }} {{ __release_versions | join(', ') }}: newer versions left out"
+    __release_repos: >-
+      {{ __release_manifest.packages | map(attribute='label') | unique
+         | map('extract', __release_target.repositories) | list }}
+  block:
+    - name: Find the release's repositories
+      theforeman.foreman.repository_info:
+        product: "{{ item.product }}"
+        name: "{{ item.repository }}"
+      loop: "{{ __release_repos }}"
+      loop_control:
+        label: "{{ item.product }} / {{ item.repository }}"
+      register: __release_repo_info
+
+    - name: List the package's versions in them
+      theforeman.foreman.resource_info:
+        resource: packages
+        search: 'name = "{{ __release_manifest.package }}"'
+        params:
+          repository_id: "{{ item.repository.id }}"
+      loop: "{{ __release_repo_info.results }}"
+      loop_control:
+        label: "{{ item.repository.name }}"
+      register: __release_repo_packages
+
+    - name: Note the newer versions
+      ansible.builtin.set_fact:
+        __release_newer: >-
+          {{ __release_repo_packages.results | map(attribute='resources') | flatten | map(attribute='version') | unique
+             | select('ansible.builtin.version', __release_versions | first, '>') | list }}
+
+    - name: Leave the newer versions out, publish and promote
+      block:
+        - name: Make the filter
+          theforeman.foreman.content_view_filter:
+            content_view: "{{ __release_view.name }}"
+            name: "{{ __release_filter }}"
+            description: Made by ansible-mde-satellite-release for one publish, then removed.
+            filter_type: rpm
+            inclusion: false
+            repositories: >-
+              {{ __release_repos | map(attribute='repository') | map('community.general.dict_kv', 'name')
+                 | zip(__release_repos | map(attribute='product') | map('community.general.dict_kv', 'product'))
+                 | map('combine') | list }}
+          when: __release_newer | length > 0
+
+        - name: Leave out each newer version
+          theforeman.foreman.content_view_filter_rule:
+            content_view: "{{ __release_view.name }}"
+            content_view_filter: "{{ __release_filter }}"
+            name: "{{ __release_manifest.package }}"
+            version: "{{ item }}"
+          loop: "{{ __release_newer }}"
+
+        - name: Publish a version and promote it
+          theforeman.foreman.content_view_version:
+            content_view: "{{ __release_view.name }}"
+            description: >-
+              {{ __release_description | trim }}{{ ('. Left out by a filter: ' ~ __release_manifest.package ~ ' '
+              ~ __release_newer | join(', ')) if __release_newer | length > 0 else '' }}.
+            lifecycle_environments: "{{ __release_view.lifecycle_environments }}"
+      always:
+        - name: Remove the filter, so later publishes are whole
+          theforeman.foreman.content_view_filter:
+            content_view: "{{ __release_view.name }}"
+            name: "{{ __release_filter }}"
+            filter_type: rpm
+            state: absent
