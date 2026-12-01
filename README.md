@@ -189,7 +189,7 @@ just test -e release_test_phase=install
 just test -e release_test_phase=check -e release_test_compare=true
 ```
 
-The checks then compare each VM with its snapshot: it kept its identity, settings, exclusions and security intelligence, and the report lists what regressed since the snapshot's own report. A release newer than the snapshot's version is checked as an upgrade; an older one as a [rollback](#rolling-back), which must have installed the older version.
+The checks then compare each VM with its snapshot: it kept its identity, settings, exclusions and security intelligence, and the report lists what regressed since the snapshot's own report and what changed in the numbers, such as Defender's CPU and memory use, its install size and how long it took to protect the host after a reboot, each before and after. A release newer than the snapshot's version is checked as an upgrade; an older one as a [rollback](#rolling-back), which must have installed the older version.
 
 ### Policy and group membership
 

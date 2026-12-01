@@ -4,6 +4,12 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+## 1.2.1 - 2026-12-01
+
+### Changed
+
+- `libre_devops.test_results_report` 1.1.0: a release checked against a snapshot now also has what changed in the numbers in its report, each metric before and after.
+
 ## 1.2.0 - 2026-12-01
 
 ### Added
