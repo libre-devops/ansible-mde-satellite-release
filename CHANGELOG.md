@@ -4,6 +4,8 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-01
+
 ### Added
 
 - With `release_stage_existing: auto`, a content view that has no version offering the release and nothing newer, as when an older version is uploaded after a newer one, gets one published through a temporary exclude filter for the newer versions, limited to the release's repositories, and the filter is removed again. So staging always leaves the test environment offering the release and nothing newer, whatever order versions were uploaded in.
