@@ -4,6 +4,10 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+### Fixed
+
+- `libre_devops.mde_linux_checks` 1.2.1: Microsoft's diagnostic package now reaches the evidence from a real `mdatp` (it was found by its printed path, which a real `mdatp` did not match), is removed from the test host afterwards, and when there is none the evidence says why.
+
 ## 1.2.2 - 2026-12-02
 
 ### Changed
