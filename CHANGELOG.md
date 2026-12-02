@@ -4,6 +4,10 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+### Fixed
+
+- Staging a release older than one the content view already offers published a version through the temporary filter, but the manifest's `staged` record listed no content view version, so what went to Test and, after the release, to Prod was not on record (found on Azure on 2 December 2026, staging 101.26091.0004 after 101.26101.0000; the release itself promoted the right version, 4.0). The stage now finds the versions again after publishing through the filter, so the record lists them.
+
 ## 1.2.3 - 2026-12-02
 
 ### Fixed

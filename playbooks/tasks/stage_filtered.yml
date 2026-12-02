@@ -22,11 +22,20 @@
     satellite_content_upload_promotions: "{{ __release_existing }}"
   when: __release_existing | length > 0
 
+- name: Note the content views with no version that offers the release and nothing newer
+  ansible.builtin.set_fact:
+    __release_views_to_filter: >-
+      {{ __release_target.content_views | default([])
+         | rejectattr('name', 'in', __release_existing | map(attribute='content_view') | list) | list }}
+
 - name: Publish a version without the newer versions for each content view that has none
   ansible.builtin.include_tasks: stage_filtered_view.yml
-  loop: >-
-    {{ __release_target.content_views | default([])
-       | rejectattr('name', 'in', __release_existing | map(attribute='content_view') | list) | list }}
+  loop: "{{ __release_views_to_filter }}"
   loop_control:
     loop_var: __release_view
     label: "{{ __release_view.name }}"
+
+# So the manifest records every content view's version, the ones just published among them.
+- name: Find the content view versions again, after publishing through the filter
+  ansible.builtin.include_tasks: find_existing.yml
+  when: __release_views_to_filter | length > 0
