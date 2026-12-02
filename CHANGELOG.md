@@ -4,6 +4,12 @@ Notable changes to these playbooks. The format follows [Keep a Changelog](https:
 
 ## Unreleased
 
+## 1.2.2 - 2026-12-02
+
+### Changed
+
+- `libre_devops.test_results_report` 1.2.1: the test report's HTML shows each suite in a panel of its own, opens a failed check's details, links to files beside the report, and puts what was tested (package, version, install method) at the top.
+
 ## 1.2.1 - 2026-12-01
 
 ### Changed

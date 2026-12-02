@@ -28,7 +28,7 @@ roles:
   - name: libre_devops.test_results_report
     src: https://github.com/libre-devops/ansible-role-test-results-report.git
     scm: git
-    version: 1.1.1
+    version: 1.2.1
   - name: libre_devops.puppet_agent
     src: https://github.com/libre-devops/ansible-role-puppet-agent.git
     scm: git
